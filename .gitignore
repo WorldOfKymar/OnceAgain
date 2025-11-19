@@ -43,3 +43,12 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+
+# Config files with secrets
+config.properties
+*.properties
+
+# API keys and secrets
+*_key.txt
+*_token.txt
+.env

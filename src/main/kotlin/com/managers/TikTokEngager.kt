@@ -14,14 +14,17 @@ import java.time.Duration
 class TikTokEngager(
     private val driver: AndroidDriver,
     private val screenshotManager: ScreenshotManager,
-    private val visionManager: VisionAPManager?
+    private val visionManager: VisionAPManager?,
+    private val deviceManager: DeviceManager
 ) {
 
     private val wait = WebDriverWait(driver, Duration.ofSeconds(15))
+    private val behaviorSimulator = HumanBehaviorSimulator()
+    private var previousVideoInfo = ""
 
     fun navigateToForYouPage(): Boolean {
         try {
-            println("? Navigating to For You page...")
+            println("🎯 Navigating to For You page...")
 
             val forYouSelectors = listOf(
                 "//android.widget.TextView[@text='For You']",
@@ -35,11 +38,12 @@ class TikTokEngager(
                 try {
                     val element = wait.until(ExpectedConditions.presenceOfElementLocated(AppiumBy.xpath(selector)))
                     if (element.isEnabled && element.isDisplayed) {
+                        behaviorSimulator.randomDelay(0.5, 1.2)
                         element.click()
-                        println("? Clicked For You tab using selector: $selector")
-                        Thread.sleep(5000)
+                        println("✓ Clicked For You tab using selector: $selector")
+                        behaviorSimulator.randomDelay(3.0, 5.0)
 
-                        // Vision verification: Check if we're on For You page
+                        // Vision verification
                         if (visionManager != null) {
                             val screenshot = screenshotManager.captureQuickScreenshot()
                             val isOnForYou = visionManager.containsText(screenshot, "For You") ||
@@ -47,7 +51,7 @@ class TikTokEngager(
                             if (isOnForYou) {
                                 println("✓ Vision verified: Successfully on For You page")
                             } else {
-                                println("? Vision check: Unable to verify For You page")
+                                println("⚠️ Vision check: Unable to verify For You page")
                             }
                         }
 
@@ -58,18 +62,18 @@ class TikTokEngager(
                 }
             }
 
-            println("? Could not find For You tab")
+            println("✗ Could not find For You tab")
             return false
 
         } catch (e: Exception) {
-            println("? Error navigating to For You page: ${e.message}")
+            println("✗ Error navigating to For You page: ${e.message}")
             return false
         }
     }
 
     fun likeCurrentVideo(): Boolean {
         try {
-            println("? Attempting to like current video...")
+            println("❤️ Attempting to like current video...")
 
             val likeSelectors = listOf(
                 "//*[contains(@resource-id, 'like')]",
@@ -83,21 +87,22 @@ class TikTokEngager(
                 try {
                     val likeButton = wait.until(ExpectedConditions.elementToBeClickable(AppiumBy.xpath(selector)))
                     if (likeButton.isEnabled && likeButton.isDisplayed) {
-                        // Take pre-action screenshot for verification
+                        // Pre-action verification
                         val preScreenshot = if (visionManager != null) screenshotManager.captureQuickScreenshot() else ""
 
+                        behaviorSimulator.randomDelay(0.3, 0.8)
                         likeButton.click()
-                        println("? Liked video using selector: $selector")
-                        Thread.sleep(2000)
+                        println("✓ Liked video using selector: $selector")
+                        behaviorSimulator.randomDelay(1.5, 2.5)
 
-                        // Vision verification: Check if like was successful
+                        // Vision verification
                         if (visionManager != null && preScreenshot.isNotEmpty()) {
                             val postScreenshot = screenshotManager.captureQuickScreenshot()
                             val wasLiked = verifyLikeAction(preScreenshot, postScreenshot)
                             if (wasLiked) {
                                 println("✓ Vision verified: Like action successful")
                             } else {
-                                println("? Vision check: Unable to verify like action")
+                                println("⚠️ Vision check: Unable to verify like action")
                             }
                         }
 
@@ -108,27 +113,79 @@ class TikTokEngager(
                 }
             }
 
-            println("? Could not find like button")
-            return false
+            // Fallback to coordinate-based liking
+            println("⚠️ Trying coordinate-based like fallback...")
+            return likeCurrentVideoEnhanced()
 
         } catch (e: Exception) {
-            println("? Error liking video: ${e.message}")
+            println("✗ Error liking video: ${e.message}")
             return false
         }
+    }
+
+    fun likeCurrentVideoEnhanced(): Boolean {
+        val coordinates = getLikeButtonCoordinates()
+        return coordinates?.let { (x, y) ->
+            try {
+                tapAtCoordinates(x, y)
+                println("✓ Liked video using coordinate fallback: ($x, $y)")
+                behaviorSimulator.randomDelay(1.5, 2.5)
+                true
+            } catch (e: Exception) {
+                println("✗ Coordinate-based like failed: ${e.message}")
+                false
+            }
+        } ?: false
+    }
+
+    private fun getLikeButtonCoordinates(): Pair<Int, Int>? {
+        val screenSize = driver.manage().window().size
+        val potentialPositions = listOf(
+            Pair((screenSize.width * 0.85).toInt(), (screenSize.height * 0.7).toInt()),
+            Pair((screenSize.width * 0.9).toInt(), (screenSize.height * 0.6).toInt()),
+            Pair((screenSize.width * 0.8).toInt(), (screenSize.height * 0.75).toInt())
+        )
+
+        // If we have vision manager, use it to find the like button
+        if (visionManager != null) {
+            val screenshot = screenshotManager.captureQuickScreenshot()
+            val visionCoordinates = visionManager.findElementCoordinates(screenshot, "like")
+            if (visionCoordinates != null) {
+                println("✓ Vision found like button at: $visionCoordinates")
+                return visionCoordinates
+            }
+        }
+
+        return potentialPositions.firstOrNull()
+    }
+
+    private fun tapAtCoordinates(x: Int, y: Int) {
+        val finger = PointerInput(PointerInput.Kind.TOUCH, "finger")
+        val tap = Sequence(finger, 0)
+            .addAction(finger.createPointerMove(Duration.ofMillis(0), PointerInput.Origin.viewport(), x, y))
+            .addAction(finger.createPointerDown(PointerInput.MouseButton.LEFT.asArg()))
+            .addAction(finger.createPointerMove(Duration.ofMillis(100), PointerInput.Origin.viewport(), x, y))
+            .addAction(finger.createPointerUp(PointerInput.MouseButton.LEFT.asArg()))
+
+        driver.perform(listOf(tap))
     }
 
     private fun verifyLikeAction(preScreenshot: String, postScreenshot: String): Boolean {
         val preText = visionManager!!.detectTextInImage(preScreenshot)
         val postText = visionManager.detectTextInImage(postScreenshot)
 
-        // Look for changes that indicate successful like
         return postText.any { it.contains("Liked", ignoreCase = true) } ||
                 postText.any { it.contains("Favorite", ignoreCase = true) }
     }
 
     fun followCurrentCreator(): Boolean {
         try {
-            println("? Attempting to follow current creator...")
+            println("👤 Attempting to follow current creator...")
+
+            if (!behaviorSimulator.shouldPerformAction(0.3)) { // 30% base probability
+                println("⏭️ Skipping follow (random decision)")
+                return false
+            }
 
             val followSelectors = listOf(
                 "//*[contains(@resource-id, 'follow')]",
@@ -144,12 +201,12 @@ class TikTokEngager(
                     if (followButton.isEnabled && followButton.isDisplayed) {
                         val buttonText = followButton.text
                         if (buttonText.contains("Follow", ignoreCase = true)) {
-                            // Take pre-action screenshot
                             val preScreenshot = if (visionManager != null) screenshotManager.captureQuickScreenshot() else ""
 
+                            behaviorSimulator.randomDelay(0.5, 1.5)
                             followButton.click()
-                            println("? Followed creator using selector: $selector")
-                            Thread.sleep(2000)
+                            println("✓ Followed creator using selector: $selector")
+                            behaviorSimulator.randomDelay(1.5, 2.5)
 
                             // Vision verification
                             if (visionManager != null && preScreenshot.isNotEmpty()) {
@@ -158,7 +215,7 @@ class TikTokEngager(
                                 if (wasFollowed) {
                                     println("✓ Vision verified: Follow action successful")
                                 } else {
-                                    println("? Vision check: Unable to verify follow action")
+                                    println("⚠️ Vision check: Unable to verify follow action")
                                 }
                             }
 
@@ -170,11 +227,11 @@ class TikTokEngager(
                 }
             }
 
-            println("? Could not find follow button or already following")
+            println("⚠️ Could not find follow button or already following")
             return false
 
         } catch (e: Exception) {
-            println("? Error following creator: ${e.message}")
+            println("✗ Error following creator: ${e.message}")
             return false
         }
     }
@@ -183,122 +240,143 @@ class TikTokEngager(
         val preText = visionManager!!.detectTextInImage(preScreenshot)
         val postText = visionManager.detectTextInImage(postScreenshot)
 
-        // Look for "Following" text that appears after successful follow
         return postText.any { it.contains("Following", ignoreCase = true) } &&
                 !preText.any { it.contains("Following", ignoreCase = true) }
     }
 
     fun swipeToNextVideo(): Boolean {
-        try {
-            println("? Swiping to next video...")
+        return swipeToNextVideoEnhanced()
+    }
 
-            val screenSize = driver.manage().window().size
-            val startX = screenSize.width / 2
-            val startY = (screenSize.height * 0.8).toInt()
-            val endY = (screenSize.height * 0.2).toInt()
+    fun swipeToNextVideoEnhanced(): Boolean {
+        val screenSize = driver.manage().window().size
+        previousVideoInfo = getCurrentVideoInfo()
 
-            // Take pre-swipe screenshot for verification
-            val preScreenshot = if (visionManager != null) screenshotManager.captureQuickScreenshot() else ""
-            val preVideoInfo = getCurrentVideoInfo()
+        val swipeStrategies = listOf(
+            // Standard swipe
+            { performSwipe(
+                startX = screenSize.width / 2,
+                startY = (screenSize.height * 0.8).toInt(),
+                endX = screenSize.width / 2,
+                endY = (screenSize.height * 0.2).toInt(),
+                durationMs = 600
+            ) },
+            // Longer, slower swipe
+            { performSwipe(
+                startX = screenSize.width / 2,
+                startY = (screenSize.height * 0.85).toInt(),
+                endX = screenSize.width / 2,
+                endY = (screenSize.height * 0.15).toInt(),
+                durationMs = 800
+            ) },
+            // Slightly curved swipe (more human-like)
+            { performSwipe(
+                startX = screenSize.width / 2,
+                startY = (screenSize.height * 0.8).toInt(),
+                endX = (screenSize.width / 2) + (50..150).random(),
+                endY = (screenSize.height * 0.2).toInt(),
+                durationMs = 700
+            ) }
+        )
 
+        for (strategy in swipeStrategies) {
+            if (strategy()) {
+                behaviorSimulator.randomDelay(3.0, 5.0)
+                if (isNewVideoLoaded()) {
+                    println("✓ Swipe successful - new video loaded")
+                    return true
+                } else {
+                    println("⚠️ Swipe executed but same video detected")
+                }
+            }
+        }
+        return false
+    }
+
+    private fun performSwipe(startX: Int, startY: Int, endX: Int, endY: Int, durationMs: Long): Boolean {
+        return try {
             val finger = PointerInput(PointerInput.Kind.TOUCH, "finger")
             val swipe = Sequence(finger, 0)
                 .addAction(finger.createPointerMove(Duration.ofMillis(0), PointerInput.Origin.viewport(), startX, startY))
                 .addAction(finger.createPointerDown(PointerInput.MouseButton.LEFT.asArg()))
-                .addAction(finger.createPointerMove(Duration.ofMillis(600), PointerInput.Origin.viewport(), startX, endY))
+                .addAction(finger.createPointerMove(Duration.ofMillis(durationMs), PointerInput.Origin.viewport(), endX, endY))
                 .addAction(finger.createPointerUp(PointerInput.MouseButton.LEFT.asArg()))
 
             driver.perform(listOf(swipe))
-            Thread.sleep(5000)
-
-            // Vision verification: Check if video changed
-            if (visionManager != null && preScreenshot.isNotEmpty()) {
-                val postScreenshot = screenshotManager.captureQuickScreenshot()
-                val postVideoInfo = getCurrentVideoInfo()
-
-                val videoChanged = preVideoInfo != postVideoInfo ||
-                        !visionManager.verifyScreenState(postScreenshot, listOf("For You", "Following"))
-
-                if (videoChanged) {
-                    println("✓ Vision verified: Swipe successful - new video loaded")
-                } else {
-                    println("? Vision check: Swipe may not have worked - same video detected")
-                    // Try swiping again with more force
-                    return retrySwipe()
-                }
-            }
-
-            println("? Swiped to next video")
-            return true
-
+            true
         } catch (e: Exception) {
-            println("? Error swiping to next video: ${e.message}")
-            return false
+            println("✗ Swipe failed: ${e.message}")
+            false
         }
     }
 
-    private fun retrySwipe(): Boolean {
-        println("? Retrying swipe with more force...")
-        try {
-            val screenSize = driver.manage().window().size
-            val startX = screenSize.width / 2
-            val startY = (screenSize.height * 0.9).toInt() // Start lower
-            val endY = (screenSize.height * 0.1).toInt()   // End higher
+    private fun isNewVideoLoaded(): Boolean {
+        val currentInfo = getCurrentVideoInfo()
+        val isNewVideo = currentInfo != previousVideoInfo &&
+                currentInfo != "Video info not available" &&
+                currentInfo != "Error getting video info" &&
+                isVideoPlaying()
 
-            val finger = PointerInput(PointerInput.Kind.TOUCH, "finger")
-            val swipe = Sequence(finger, 0)
-                .addAction(finger.createPointerMove(Duration.ofMillis(0), PointerInput.Origin.viewport(), startX, startY))
-                .addAction(finger.createPointerDown(PointerInput.MouseButton.LEFT.asArg()))
-                .addAction(finger.createPointerMove(Duration.ofMillis(800), PointerInput.Origin.viewport(), startX, endY)) // Slower
-                .addAction(finger.createPointerUp(PointerInput.MouseButton.LEFT.asArg()))
-
-            driver.perform(listOf(swipe))
-            Thread.sleep(5000)
-            return true
-        } catch (e: Exception) {
-            println("? Retry swipe failed: ${e.message}")
-            return false
+        if (isNewVideo) {
+            println("✓ New video detected: ${currentInfo.take(50)}...")
+        } else {
+            println("⚠️ Same video or no video detected")
         }
+
+        return isNewVideo
     }
 
     fun commentOnVideo(comment: String): Boolean {
-        try {
-            println("? Attempting to comment: $comment")
+        return commentOnVideoEnhanced(comment)
+    }
 
-            if (!openCommentSection()) {
-                println("? Failed to open comment section")
-                return false
-            }
+    fun commentOnVideoEnhanced(comment: String, maxRetries: Int = 2): Boolean {
+        var attempts = 0
+        while (attempts < maxRetries) {
+            attempts++
+            println("💬 Comment attempt $attempts/$maxRetries")
 
-            Thread.sleep(3000)
-
-            if (!enterCommentText(comment)) {
-                println("? Failed to enter comment text")
-                closeCommentSection()
-                return false
-            }
-
-            Thread.sleep(2000)
-
-            if (!postComment()) {
-                println("? Failed to post comment")
-                // Try using the keyboard Enter key as alternative
-                if (!postCommentWithEnterKey()) {
-                    closeCommentSection()
+            try {
+                if (!behaviorSimulator.shouldPerformAction(0.2)) { // 20% base probability
+                    println("⏭️ Skipping comment (random decision)")
                     return false
                 }
+
+                if (!openCommentSection()) {
+                    println("✗ Cannot open comments - may not be on video page")
+                    return false
+                }
+
+                behaviorSimulator.randomDelay(2.0, 3.0)
+
+                if (!enterCommentText(comment)) {
+                    println("✗ Failed to enter comment text")
+                    closeCommentSection()
+                    continue
+                }
+
+                behaviorSimulator.randomDelay(1.0, 2.0)
+
+                if (!postComment()) {
+                    println("⚠️ Primary post failed, trying alternatives...")
+                    if (!postCommentWithEnterKey()) {
+                        closeCommentSection()
+                        continue
+                    }
+                }
+
+                behaviorSimulator.randomDelay(2.0, 3.0)
+                closeCommentSection()
+                println("✓ Comment posted successfully")
+                return true
+
+            } catch (e: Exception) {
+                println("✗ Comment attempt $attempts failed: ${e.message}")
+                closeCommentSection()
+                behaviorSimulator.randomDelay(2.0, 3.0)
             }
-
-            Thread.sleep(3000)
-            closeCommentSection()
-            println("? Comment posted successfully")
-            return true
-
-        } catch (e: Exception) {
-            println("? Error posting comment: ${e.message}")
-            closeCommentSection()
-            return false
         }
+        return false
     }
 
     private fun openCommentSection(): Boolean {
@@ -312,15 +390,16 @@ class TikTokEngager(
 
         for (selector in commentButtonSelectors) {
             try {
-                println("? Trying comment selector: $selector")
+                println("🔍 Trying comment selector: $selector")
                 val commentButton = wait.until(ExpectedConditions.elementToBeClickable(AppiumBy.xpath(selector)))
                 if (commentButton.isEnabled && commentButton.isDisplayed) {
+                    behaviorSimulator.randomDelay(0.5, 1.0)
                     commentButton.click()
-                    println("? Opened comment section using selector: $selector")
+                    println("✓ Opened comment section using selector: $selector")
 
-                    // Vision verification: Check if comment section opened
+                    // Vision verification
                     if (visionManager != null) {
-                        Thread.sleep(2000)
+                        behaviorSimulator.randomDelay(1.5, 2.5)
                         val screenshot = screenshotManager.captureQuickScreenshot()
                         val isCommentSectionOpen = visionManager.containsText(screenshot, "Add comment") ||
                                 visionManager.containsText(screenshot, "Comment") ||
@@ -328,7 +407,7 @@ class TikTokEngager(
                         if (isCommentSectionOpen) {
                             println("✓ Vision verified: Comment section opened successfully")
                         } else {
-                            println("? Vision check: Comment section may not have opened")
+                            println("⚠️ Vision check: Comment section may not have opened")
                         }
                     }
 
@@ -353,25 +432,35 @@ class TikTokEngager(
 
         for (inputSelector in commentInputSelectors) {
             try {
-                println("? Trying input selector: $inputSelector")
+                println("🔍 Trying input selector: $inputSelector")
                 val commentInput = wait.until(ExpectedConditions.presenceOfElementLocated(AppiumBy.xpath(inputSelector)))
+                behaviorSimulator.randomDelay(0.3, 0.7)
                 commentInput.click()
-                Thread.sleep(1000)
+                behaviorSimulator.randomDelay(0.5, 1.0)
 
                 // Clear any existing text and enter new comment
                 commentInput.clear()
-                commentInput.sendKeys(comment)
-                println("? Comment text entered")
+                behaviorSimulator.randomDelay(0.2, 0.5)
 
-                // Vision verification: Check if text was entered
+                // Type with human-like delays between characters
+                for (char in comment) {
+                    commentInput.sendKeys(char.toString())
+                    if (behaviorSimulator.shouldPerformAction(0.1)) { // 10% chance of micro-delay
+                        Thread.sleep((50..150).random().toLong())
+                    }
+                }
+
+                println("✓ Comment text entered")
+
+                // Vision verification
                 if (visionManager != null) {
-                    Thread.sleep(1000)
+                    behaviorSimulator.randomDelay(0.5, 1.0)
                     val screenshot = screenshotManager.captureQuickScreenshot()
-                    val textEntered = visionManager.containsText(screenshot, comment.take(10)) // Check first 10 chars
+                    val textEntered = visionManager.containsText(screenshot, comment.take(10))
                     if (textEntered) {
                         println("✓ Vision verified: Comment text entered successfully")
                     } else {
-                        println("? Vision check: Comment text may not have been entered")
+                        println("⚠️ Vision check: Comment text may not have been entered")
                     }
                 }
 
@@ -380,7 +469,25 @@ class TikTokEngager(
                 // Continue to next selector
             }
         }
-        return false
+
+        // Fallback to ADB text input
+        println("⚠️ Trying ADB text input fallback...")
+        return enterCommentViaAdb(comment)
+    }
+
+    private fun enterCommentViaAdb(comment: String): Boolean {
+        return try {
+            val escapedComment = comment.replace("'", "\\'")
+            val output = deviceManager.executeAdbCommand(
+                "shell", "input", "text", "'$escapedComment'"
+            )
+            println("✓ ADB text input attempted")
+            behaviorSimulator.randomDelay(1.0, 2.0)
+            true
+        } catch (e: Exception) {
+            println("✗ ADB text input failed: ${e.message}")
+            false
+        }
     }
 
     private fun postComment(): Boolean {
@@ -394,11 +501,12 @@ class TikTokEngager(
 
         for (postSelector in postSelectors) {
             try {
-                println("? Trying post selector: $postSelector")
+                println("🔍 Trying post selector: $postSelector")
                 val postButton = wait.until(ExpectedConditions.elementToBeClickable(AppiumBy.xpath(postSelector)))
                 if (postButton.isEnabled) {
+                    behaviorSimulator.randomDelay(0.3, 0.7)
                     postButton.click()
-                    println("? Post button clicked")
+                    println("✓ Post button clicked")
                     return true
                 }
             } catch (e: Exception) {
@@ -409,43 +517,22 @@ class TikTokEngager(
     }
 
     private fun postCommentWithEnterKey(): Boolean {
-        println("? Trying to post comment using Enter key...")
+        println("⚠️ Trying to post comment using Enter key...")
         try {
-            // Use the Actions API to send Enter key
             val actions = Actions(driver)
+            behaviorSimulator.randomDelay(0.2, 0.5)
             actions.sendKeys(Keys.ENTER).perform()
-            println("? Sent Enter key using Actions")
-            Thread.sleep(2000)
+            println("✓ Sent Enter key using Actions")
+            behaviorSimulator.randomDelay(1.0, 2.0)
             return true
         } catch (e: Exception) {
-            println("? Enter key method failed: ${e.message}")
-
-            // As a last resort, try clicking in the middle of the screen
-            try {
-                val screenSize = driver.manage().window().size
-                val tapX = screenSize.width / 2
-                val tapY = screenSize.height / 2
-
-                val finger = PointerInput(PointerInput.Kind.TOUCH, "finger")
-                val tap = Sequence(finger, 0)
-                    .addAction(finger.createPointerMove(Duration.ofMillis(0), PointerInput.Origin.viewport(), tapX, tapY))
-                    .addAction(finger.createPointerDown(PointerInput.MouseButton.LEFT.asArg()))
-                    .addAction(finger.createPointerUp(PointerInput.MouseButton.LEFT.asArg()))
-
-                driver.perform(listOf(tap))
-                println("? Tapped screen center as fallback")
-                Thread.sleep(2000)
-                return true
-            } catch (e2: Exception) {
-                println("? Fallback tap also failed: ${e2.message}")
-                return false
-            }
+            println("✗ Enter key method failed: ${e.message}")
+            return false
         }
     }
 
     private fun closeCommentSection() {
         try {
-            // Try back button first
             val backSelectors = listOf(
                 "//*[contains(@content-desc, 'Back')]",
                 "//*[contains(@resource-id, 'back')]",
@@ -456,8 +543,9 @@ class TikTokEngager(
                 try {
                     val backButton = driver.findElement(AppiumBy.xpath(selector))
                     if (backButton.isDisplayed) {
+                        behaviorSimulator.randomDelay(0.3, 0.7)
                         backButton.click()
-                        println("? Closed comment section using back button")
+                        println("✓ Closed comment section using back button")
                         return
                     }
                 } catch (e: Exception) {
@@ -465,12 +553,11 @@ class TikTokEngager(
                 }
             }
 
-            // If no back button found, use system back
             driver.navigate().back()
-            println("? Closed comment section using system back")
+            println("✓ Closed comment section using system back")
 
         } catch (e: Exception) {
-            println("? Error closing comment section: ${e.message}")
+            println("✗ Error closing comment section: ${e.message}")
         }
     }
 
@@ -524,9 +611,9 @@ class TikTokEngager(
     fun closeApp() {
         try {
             driver.quit()
-            println("? Appium driver closed")
+            println("✓ Appium driver closed")
         } catch (e: Exception) {
-            println("? Error closing driver: ${e.message}")
+            println("✗ Error closing driver: ${e.message}")
         }
     }
 }
