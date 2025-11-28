@@ -1,40 +1,28 @@
 plugins {
-    kotlin("jvm") version "1.9.24"
+    kotlin("jvm") version "1.9.20"
     application
 }
 
-group = "com.tiktokbot"
-version = "1.0-SNAPSHOT"
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))  // ← FORCES JDK 21
+    }
+}
 
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
-
-    // Jackson for JSON - Latest versions
-    implementation("com.fasterxml.jackson.core:jackson-core:2.17.2")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.17.2")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.17.2")
-
-    // HTTP client
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-
-    // Appium & Selenium - Latest versions
     implementation("io.appium:java-client:10.0.0")
-    implementation("org.seleniumhq.selenium:selenium-java:4.35.0")
-    implementation("io.github.bonigarcia:webdrivermanager:5.9.2")
-}
-
-tasks.test {
-    useJUnitPlatform()
-}
-
-kotlin {
-    jvmToolchain(17)
+    implementation("org.seleniumhq.selenium:selenium-java:4.20.0")
+    implementation("org.json:json:20240303")
+    implementation("org.openpnp:opencv:4.9.0-0")
+    implementation("software.amazon.awssdk:rekognition:2.25.32")
+    implementation("software.amazon.awssdk:auth:2.25.32")
+    implementation("com.google.cloud:google-cloud-vision:3.15.0")
 }
 
 application {
-    mainClass.set("com.tiktokbot.MainKt")
+    mainClass.set("MainKt")
 }

@@ -4,6 +4,7 @@ class PerformanceMonitor {
     private val actionTimings = mutableMapOf<String, MutableList<Long>>()
     private val actionCounts = mutableMapOf<String, Int>()
     private val actionFailures = mutableMapOf<String, Int>()
+    private val fileLogger = FileLogger("performance")
 
     fun trackAction(actionName: String, block: () -> Boolean): Boolean {
         val startTime = System.currentTimeMillis()
@@ -23,18 +24,18 @@ class PerformanceMonitor {
 
         // Log slow actions
         if (duration > 10000) {
-            println("🐌 Slow action detected: $actionName took ${duration}ms")
+            fileLogger.warn("Slow action detected: $actionName took ${duration}ms")
         } else if (duration > 5000) {
-            println("⚠️ Moderately slow action: $actionName took ${duration}ms")
+            fileLogger.info("Moderately slow action: $actionName took ${duration}ms")
         }
 
         return result
     }
 
     fun printPerformanceReport() {
-        println("\n📊 === PERFORMANCE REPORT ===")
-        println("Action".padEnd(25) + "Count".padEnd(8) + "Success".padEnd(10) + "Avg Time".padEnd(12) + "Max Time")
-        println("-".repeat(65))
+        fileLogger.info("\n📊 === PERFORMANCE REPORT ===")
+        fileLogger.info("Action".padEnd(25) + "Count".padEnd(8) + "Success".padEnd(10) + "Avg Time".padEnd(12) + "Max Time")
+        fileLogger.info("-".repeat(65))
 
         actionCounts.keys.sorted().forEach { actionName ->
             val count = actionCounts[actionName] ?: 0
@@ -47,7 +48,7 @@ class PerformanceMonitor {
             val avgTime = if (timings.isNotEmpty()) timings.average().toLong() else 0
             val maxTime = timings.maxOrNull() ?: 0
 
-            println(
+            fileLogger.info(
                 actionName.padEnd(25) +
                         count.toString().padEnd(8) +
                         successRate.padEnd(10) +
@@ -55,7 +56,7 @@ class PerformanceMonitor {
                         "${maxTime}ms"
             )
         }
-        println("=".repeat(65))
+        fileLogger.info("=".repeat(65))
     }
 
     fun getSuccessRate(actionName: String): Double {
@@ -73,6 +74,12 @@ class PerformanceMonitor {
         actionTimings.clear()
         actionCounts.clear()
         actionFailures.clear()
-        println("✅ Performance monitor reset")
+        fileLogger.info("Performance monitor reset")
+    }
+
+    fun getWorstPerformingActions(limit: Int = 5): List<Pair<String, Double>> {
+        return actionCounts.keys.map { actionName ->
+            actionName to getSuccessRate(actionName)
+        }.sortedBy { it.second }.take(limit)
     }
 }
